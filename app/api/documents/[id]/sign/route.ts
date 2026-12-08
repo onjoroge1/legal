@@ -1,62 +1,47 @@
-import { NextResponse } from 'next/server'
-import { prisma } from '@/lib/prisma'
-import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/auth'
+import { NextResponse } from "next/server"
+import { getServerSession } from "next-auth"
+import { authOptions } from "@/lib/auth"
+import { prisma } from "@/lib/prisma"
+import { SigningError, recordSignature } from "@/lib/signing"
 
+/**
+ * The document owner signs as one of the document's parties (e.g. themselves).
+ * Previously any logged-in user could sign as any party on any document.
+ */
 export async function POST(request: Request, props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+  const { id } = await props.params
   try {
     const session = await getServerSession(authOptions)
-    if (!session?.user?.email) {
-      return NextResponse.json(
-        { error: 'Not authenticated' },
-        { status: 401 }
-      )
+    if (!session?.user?.id) {
+      return NextResponse.json({ error: "Not authenticated" }, { status: 401 })
     }
 
-    const user = await prisma.user.findUnique({
-      where: { email: session.user.email },
+    const document = await prisma.document.findFirst({
+      where: { id, userId: session.user.id, deletedAt: null },
+      select: { id: true },
     })
-
-    if (!user) {
-      return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    if (!document) {
+      return NextResponse.json({ error: "Document not found" }, { status: 404 })
     }
 
-    const { partyId, signature } = await request.json()
-
-    if (!partyId || !signature) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      )
+    const body = await request.json().catch(() => ({}))
+    if (typeof body?.partyId !== "string") {
+      return NextResponse.json({ error: "partyId is required" }, { status: 400 })
     }
 
-    // Create or update the signature
-    const updatedSignature = await prisma.documentSignature.upsert({
-      where: {
-        documentId_userId: {
-          documentId: params.id,
-          userId: partyId,
-        },
-      },
-      create: {
-        documentId: params.id,
-        userId: partyId,
-        signature,
-        signedAt: new Date(),
-      },
-      update: {
-        signature,
-        signedAt: new Date(),
-      },
+    const sig = await recordSignature({
+      documentId: document.id,
+      partyId: body.partyId,
+      input: body,
+      req: request,
+      userId: session.user.id,
     })
-
-    return NextResponse.json(updatedSignature)
+    return NextResponse.json({ signed: true, signedAt: sig.signedAt })
   } catch (error) {
-    console.error('[Document Sign] Error:', error)
-    return NextResponse.json(
-      { error: 'Failed to save signature' },
-      { status: 500 }
-    )
+    if (error instanceof SigningError) {
+      return NextResponse.json({ error: error.message }, { status: error.status })
+    }
+    console.error("[Document Sign] Error:", error instanceof Error ? error.message : error)
+    return NextResponse.json({ error: "Failed to save signature" }, { status: 500 })
   }
-} 
+}

@@ -1,102 +1,71 @@
 "use client"
 
-import { useEffect, useState, use } from "react";
-import { useRouter } from "next/navigation"
-import { Button } from "@/components/ui/button"
+import { useEffect, useState, use } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { CheckCircle2 } from "lucide-react"
-import SignatureCanvas from "@/components/dashboard/signature-canvas"
-import { useToast } from "@/components/ui/use-toast"
+import SignaturePad, { SignatureSubmission } from "@/components/dashboard/signature-pad"
 
-interface DocumentParty {
+interface SignParty {
   id: string
   name: string
   type: string
   signed: boolean
-  signedAt?: string
+  signedAt: string | null
+  signedAs: string | null
 }
 
-interface Document {
+interface SignDocument {
   id: string
   title: string
   content: string
-  parties: DocumentParty[]
 }
 
 export default function PublicSignPage(props: { params: Promise<{ token: string }> }) {
-  const params = use(props.params);
-  const router = useRouter()
-  const [document, setDocument] = useState<Document | null>(null)
+  const { token } = use(props.params)
+  const [document, setDocument] = useState<SignDocument | null>(null)
+  const [party, setParty] = useState<SignParty | null>(null)
+  const [consentText, setConsentText] = useState("")
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [isLoading, setIsLoading] = useState(true)
-  const [currentParty, setCurrentParty] = useState<DocumentParty | null>(null)
-  const { toast } = useToast()
 
   useEffect(() => {
-    const fetchDocument = async () => {
+    let cancelled = false
+    ;(async () => {
       try {
-        const response = await fetch(`/api/sign/${params.token}`)
+        const response = await fetch(`/api/sign/${token}`)
+        const data = await response.json().catch(() => ({}))
+        if (cancelled) return
         if (!response.ok) {
-          throw new Error('Failed to fetch document')
+          setLoadError(data.error || "This signing link is invalid or has expired.")
+          return
         }
-        const data = await response.json()
         setDocument(data.document)
-        setCurrentParty(data.party)
-      } catch (error) {
-        console.error('Error fetching document:', error)
-        toast({
-          title: "Error",
-          description: "Invalid or expired signing link",
-          variant: "destructive",
-        })
-        router.push('/')
+        setParty(data.party)
+        setConsentText(data.consentText)
+      } catch {
+        if (!cancelled) setLoadError("Could not load the document. Please try again.")
       } finally {
-        setIsLoading(false)
+        if (!cancelled) setIsLoading(false)
       }
+    })()
+    return () => {
+      cancelled = true
     }
+  }, [token])
 
-    fetchDocument()
-  }, [params.token, router, toast])
-
-  const handleSign = async (signature: string) => {
-    try {
-      const response = await fetch(`/api/sign/${params.token}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ signature }),
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to save signature')
-      }
-
-      // Update local state
-      setDocument(prev => {
-        if (!prev) return null
-        return {
-          ...prev,
-          parties: prev.parties.map(party => 
-            party.id === currentParty?.id 
-              ? { ...party, signed: true, signedAt: new Date().toISOString() }
-              : party
-          )
-        }
-      })
-
-      toast({
-        title: "Success",
-        description: "Signature saved successfully",
-      })
-    } catch (error) {
-      console.error('Error saving signature:', error)
-      toast({
-        title: "Error",
-        description: "Failed to save signature. Please try again.",
-        variant: "destructive",
-      })
-    }
+  const handleSubmit = async (submission: SignatureSubmission) => {
+    const response = await fetch(`/api/sign/${token}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(submission),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) return data.error || "Could not save your signature."
+    setParty((p) =>
+      p ? { ...p, signed: true, signedAt: new Date().toISOString(), signedAs: submission.signerName } : p
+    )
+    return null
   }
 
   if (isLoading) {
@@ -107,8 +76,16 @@ export default function PublicSignPage(props: { params: Promise<{ token: string 
     )
   }
 
-  if (!document || !currentParty) {
-    return null
+  if (loadError || !document || !party) {
+    return (
+      <div className="flex items-center justify-center h-screen">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold mb-4">Signing link unavailable</h1>
+          <p className="text-muted-foreground">{loadError ?? "This signing link is invalid or has expired."}</p>
+          <p className="text-muted-foreground mt-2">Ask the sender to send you a new link.</p>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -116,32 +93,36 @@ export default function PublicSignPage(props: { params: Promise<{ token: string 
       <Card>
         <CardHeader>
           <CardTitle>{document.title}</CardTitle>
-          <CardDescription>Please review and sign the document</CardDescription>
+          <CardDescription>Please read the whole document before signing.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
-          {/* Document Content */}
           <div className="prose max-w-none">
             <div className="whitespace-pre-wrap">{document.content}</div>
           </div>
 
-          {/* Signature Area */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold">{currentParty.name}</h3>
-              <Badge variant={currentParty.signed ? "default" : "secondary"}>
-                {currentParty.signed ? "Signed" : "Pending Signature"}
+              <h3 className="font-semibold">Signing as: {party.name}</h3>
+              <Badge variant={party.signed ? "default" : "secondary"}>
+                {party.signed ? "Signed" : "Pending Signature"}
               </Badge>
             </div>
             <div className="border rounded-md p-4 min-h-[100px] bg-gray-50">
-              {currentParty.signed ? (
-                <div className="flex items-center justify-center h-full">
-                  <div className="text-center">
-                    <CheckCircle2 className="h-8 w-8 text-green-500 mx-auto mb-2" />
-                    <p className="text-sm text-gray-500">Signed on {currentParty.signedAt}</p>
-                  </div>
+              {party.signed ? (
+                <div className="text-center" data-testid="signed-confirmation">
+                  <CheckCircle2 className="h-8 w-8 text-green-500 mx-auto mb-2" />
+                  <p className="text-sm text-gray-600">
+                    Signed{party.signedAs ? ` by ${party.signedAs}` : ""}
+                    {party.signedAt ? ` on ${new Date(party.signedAt).toLocaleString()}` : ""}
+                  </p>
                 </div>
               ) : (
-                <SignatureCanvas onSign={handleSign} />
+                <SignaturePad
+                  idPrefix="signer"
+                  consentText={consentText}
+                  defaultName={party.name}
+                  onSubmit={handleSubmit}
+                />
               )}
             </div>
           </div>
@@ -149,4 +130,4 @@ export default function PublicSignPage(props: { params: Promise<{ token: string 
       </Card>
     </div>
   )
-} 
+}

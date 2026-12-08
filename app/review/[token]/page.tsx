@@ -46,65 +46,32 @@ export default function ReviewPage(props: ReviewPageProps) {
     fetchDocument()
   }, [token, toast])
 
-  const handleApprove = async () => {
+  const decide = async (action: "approve" | "reject") => {
     setIsSubmitting(true)
     try {
-      const response = await fetch(`/api/documents/review/${token}/approve`, {
+      const response = await fetch(`/api/documents/review/${token}/${action}`, {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ comments })
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ comments }),
       })
-
+      const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error("Failed to approve document")
+        throw new Error(data.error || "Failed to record your review")
       }
-
-      toast({
-        title: "Success",
-        description: "Document approved successfully"
-      })
+      setDocument((d: any) => ({ ...d, review: { status: data.status, comments, reviewedAt: new Date().toISOString() } }))
+      toast({ title: "Thank you", description: action === "approve" ? "You approved this document." : "You requested changes." })
     } catch (error) {
       toast({
         title: "Error",
-        description: "Failed to approve document",
-        variant: "destructive"
+        description: error instanceof Error ? error.message : "Failed to record your review",
+        variant: "destructive",
       })
     } finally {
       setIsSubmitting(false)
     }
   }
-
-  const handleReject = async () => {
-    setIsSubmitting(true)
-    try {
-      const response = await fetch(`/api/documents/review/${token}/reject`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ comments })
-      })
-
-      if (!response.ok) {
-        throw new Error("Failed to reject document")
-      }
-
-      toast({
-        title: "Success",
-        description: "Document rejected successfully"
-      })
-    } catch (error) {
-      toast({
-        title: "Error",
-        description: "Failed to reject document",
-        variant: "destructive"
-      })
-    } finally {
-      setIsSubmitting(false)
-    }
-  }
+  const handleApprove = () => decide("approve")
+  const handleReject = () => decide("reject")
 
   if (isLoading) {
     return (
@@ -150,6 +117,14 @@ export default function ReviewPage(props: ReviewPageProps) {
             />
           </div>
         </CardContent>
+        {document.review && document.review.status !== "pending" ? (
+          <CardFooter>
+            <p className="text-sm" data-testid="review-decided">
+              You {document.review.status} this document
+              {document.review.reviewedAt ? ` on ${new Date(document.review.reviewedAt).toLocaleString()}` : ""}.
+            </p>
+          </CardFooter>
+        ) : (
         <CardFooter className="flex justify-between">
           <Button
             variant="outline"
@@ -169,6 +144,7 @@ export default function ReviewPage(props: ReviewPageProps) {
             Approve
           </Button>
         </CardFooter>
+        )}
       </Card>
     </div>
   )

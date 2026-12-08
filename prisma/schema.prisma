@@ -114,17 +114,18 @@ model Document {
 }
 
 model DocumentParty {
-  id             String        @id @default(cuid())
+  id             String              @id @default(cuid())
   name           String
   type           String
   address        String?
   email          String?
   documentId     String?
   userDocumentId String?
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  userDocument   UserDocument? @relation(fields: [userDocumentId], references: [id])
-  document       Document?     @relation(fields: [documentId], references: [id])
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  userDocument   UserDocument?       @relation(fields: [userDocumentId], references: [id])
+  document       Document?           @relation(fields: [documentId], references: [id])
+  signatures     DocumentSignature[]
 }
 
 model Questionnaire {
@@ -246,15 +247,27 @@ model DocumentCollaborator {
 }
 
 model DocumentSignature {
-  id         String   @id @default(cuid())
-  documentId String
-  userId     String
-  signature  String
-  signedAt   DateTime @default(now())
-  user       User     @relation(fields: [userId], references: [id])
-  document   Document @relation(fields: [documentId], references: [id])
+  id          String         @id @default(cuid())
+  documentId  String
+  // Set when a logged-in user signs; null for outside signers who have no account.
+  userId      String?
+  // The party (signer) this signature is for.
+  partyId     String?
+  signature   String
+  signedAt    DateTime       @default(now())
+  // Evidence captured at signing time.
+  signerName  String?
+  signerEmail String?
+  ipAddress   String?
+  userAgent   String?
+  contentHash String?
+  consentText String?
+  user        User?          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  party       DocumentParty? @relation(fields: [partyId], references: [id], onDelete: Restrict)
+  document    Document       @relation(fields: [documentId], references: [id])
 
   @@unique([documentId, userId])
+  @@unique([documentId, partyId])
 }
 
 model Category {

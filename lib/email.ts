@@ -52,6 +52,7 @@ export async function sendVerificationEmail({
         </div>
       `,
     })
+    if (result.error) throw new Error(`Email provider error: ${result.error.message}`)
     console.log("[Email] Verification email sent successfully:", result)
   } catch (error) {
     console.error("[Email] Error sending verification email:", error)
@@ -90,9 +91,78 @@ export async function sendPasswordResetEmail({
         </div>
       `,
     })
+    if (result.error) throw new Error(`Email provider error: ${result.error.message}`)
     console.log("[Email] Password reset email sent successfully:", result)
   } catch (error) {
     console.error("[Email] Error sending password reset email:", error)
     throw new Error("Failed to send password reset email")
   }
 } 
+const FROM = "Legal Law Docs <noreply@legallawdocs.com>"
+
+/** Escape user-supplied text before putting it into email HTML. */
+export function escapeHtml(value: unknown): string {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;")
+}
+
+/** Unlike the older helpers, these throw when email isn't configured so callers can report it. */
+function requireResend() {
+  if (!resend) throw new Error("Email is not configured (RESEND_API_KEY missing)")
+  return resend
+}
+
+export async function sendSignatureRequestEmail(opts: {
+  to: string
+  signerName: string
+  senderName: string
+  documentTitle: string
+  link: string
+  message?: string
+  expiresInDays: number
+}) {
+  const result = await requireResend().emails.send({
+    from: FROM,
+    to: opts.to,
+    subject: `Signature requested: ${opts.documentTitle}`.slice(0, 200),
+    html: `
+      <div>
+        <p>Hi ${escapeHtml(opts.signerName)},</p>
+        <p>${escapeHtml(opts.senderName)} has asked you to review and sign <strong>${escapeHtml(opts.documentTitle)}</strong>.</p>
+        ${opts.message ? `<p style="white-space:pre-wrap">${escapeHtml(opts.message)}</p>` : ""}
+        <p><a href="${escapeHtml(opts.link)}">Review and sign the document</a></p>
+        <p>This link is personal to you and expires in ${opts.expiresInDays} days.</p>
+      </div>
+    `,
+  })
+  if ((result as { error?: unknown }).error) throw new Error("Email provider rejected the message")
+}
+
+export async function sendReviewRequestEmail(opts: {
+  to: string
+  senderName: string
+  documentTitle: string
+  documentType: string
+  description?: string | null
+  link: string
+}) {
+  const result = await requireResend().emails.send({
+    from: FROM,
+    to: opts.to,
+    subject: `Review requested: ${opts.documentTitle}`.slice(0, 200),
+    html: `
+      <div>
+        <p>${escapeHtml(opts.senderName)} has asked you to review a document.</p>
+        <p><strong>Title:</strong> ${escapeHtml(opts.documentTitle)}<br/>
+        <strong>Type:</strong> ${escapeHtml(opts.documentType)}</p>
+        ${opts.description ? `<p><strong>Description:</strong> ${escapeHtml(opts.description)}</p>` : ""}
+        <p><a href="${escapeHtml(opts.link)}">Review the document</a></p>
+      </div>
+    `,
+  })
+  if ((result as { error?: unknown }).error) throw new Error("Email provider rejected the message")
+}

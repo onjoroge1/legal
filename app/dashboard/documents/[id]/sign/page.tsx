@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
-import { ArrowLeft, Send, Download, Clock, Pen, CheckCircle2 } from "lucide-react"
+import { ArrowLeft, Send, Clock, Pen, CheckCircle2, MessageSquare } from "lucide-react"
 import Link from "next/link"
-import SignatureCanvas from "@/components/dashboard/signature-canvas"
+import SignaturePad, { SignatureSubmission } from "@/components/dashboard/signature-pad"
+import DocumentReviewForm from "@/components/dashboard/document-review-form"
+import { CONSENT_TEXT } from "@/lib/signing-consent"
 import SignatureRequestForm from "@/components/dashboard/signature-request-form"
 import SignatureStatus from "@/components/dashboard/signature-status"
 import SignatureRequestConfirmation from "@/components/dashboard/signature-request-confirmation"
@@ -21,7 +23,8 @@ interface DocumentParty {
   type: string
   email: string
   signed: boolean
-  signedAt?: string
+  signedAt?: string | null
+  signedAs?: string | null
 }
 
 interface Document {
@@ -47,6 +50,8 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false)
   const { toast } = useToast()
 
+  const [refreshKey, setRefreshKey] = useState(0)
+
   useEffect(() => {
     const fetchDocument = async () => {
       try {
@@ -69,47 +74,20 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
     }
 
     fetchDocument()
-  }, [documentId, toast])
+  }, [documentId, toast, refreshKey])
+  const refresh = () => setRefreshKey((k) => k + 1)
 
-  const handleSign = async (partyId: string, signature: string) => {
-    try {
-      const response = await fetch(`/api/documents/${documentId}/sign`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ partyId, signature }),
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to save signature')
-      }
-
-      // Update local state
-      setDocument(prev => {
-        if (!prev) return null
-        return {
-          ...prev,
-          parties: prev.parties.map(party => 
-            party.id === partyId 
-              ? { ...party, signed: true, signedAt: new Date().toISOString() }
-              : party
-          )
-        }
-      })
-
-      toast({
-        title: "Success",
-        description: "Signature saved successfully",
-      })
-    } catch (error) {
-      console.error('Error saving signature:', error)
-      toast({
-        title: "Error",
-        description: "Failed to save signature. Please try again.",
-        variant: "destructive",
-      })
-    }
+  const handleSign = async (partyId: string, submission: SignatureSubmission): Promise<string | null> => {
+    const response = await fetch(`/api/documents/${documentId}/sign`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partyId, ...submission }),
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) return data.error || 'Failed to save signature.'
+    toast({ title: "Signed", description: "Your signature was recorded." })
+    refresh()
+    return null
   }
 
   const handleSendForSignature = async () => {
@@ -117,27 +95,18 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
   }
 
   const handleConfirmSignatureRequest = async () => {
-    try {
-      const response = await fetch(`/api/documents/${documentId}/send-signature-request`, {
-        method: 'POST',
-      })
-
-      if (!response.ok) {
-        throw new Error('Failed to send signature requests')
-      }
-
-      toast({
-        title: "Success",
-        description: "Signature requests sent successfully",
-      })
-    } catch (error) {
-      console.error('Error sending signature requests:', error)
-      toast({
-        title: "Error",
-        description: "Failed to send signature requests",
-        variant: "destructive",
-      })
+    const response = await fetch(`/api/documents/${documentId}/send-signature-request`, { method: 'POST' })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) {
+      toast({ title: "Not sent", description: data.error || "Failed to send signature requests", variant: "destructive" })
+      return
     }
+    toast({
+      title: data.failed ? "Some requests failed" : "Signature requests sent",
+      description: `Sent ${data.sent}${data.failed ? `, ${data.failed} failed` : ""}.`,
+      variant: data.failed ? "destructive" : undefined,
+    })
+    refresh()
   }
 
   if (isLoading) {
@@ -180,10 +149,6 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" className="gap-1">
-            <Download className="h-4 w-4" />
-            Download
-          </Button>
           <Button className="gap-1" onClick={handleSendForSignature}>
             <Send className="h-4 w-4" />
             Send for Signature
@@ -200,6 +165,10 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
           <TabsTrigger value="request" className="gap-1">
             <Send className="h-4 w-4" />
             Request Signatures
+          </TabsTrigger>
+          <TabsTrigger value="review" className="gap-1">
+            <MessageSquare className="h-4 w-4" />
+            Request Review
           </TabsTrigger>
           <TabsTrigger value="status" className="gap-1">
             <Clock className="h-4 w-4" />
@@ -229,6 +198,11 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
 
                   {/* Signature Areas */}
                   <div className="mt-12 space-y-8">
+                    {document.parties.length === 0 && (
+                      <p className="text-sm text-muted-foreground">
+                        No signers yet. Add them on the Request Signatures tab.
+                      </p>
+                    )}
                     {document.parties.map((party) => (
                       <div key={party.id} className="space-y-4">
                         <div className="flex items-center justify-between">
@@ -242,12 +216,18 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
                             <div className="flex items-center justify-center h-full">
                               <div className="text-center">
                                 <CheckCircle2 className="h-8 w-8 text-green-500 mx-auto mb-2" />
-                                <p className="text-sm text-gray-500">Signed on {party.signedAt}</p>
+                                <p className="text-sm text-gray-500">
+                                  Signed{party.signedAs ? ` by ${party.signedAs}` : ""}
+                                  {party.signedAt ? ` on ${new Date(party.signedAt).toLocaleString()}` : ""}
+                                </p>
                               </div>
                             </div>
                           ) : (
-                            <SignatureCanvas
-                              onSign={(signature: string) => handleSign(party.id, signature)}
+                            <SignaturePad
+                              idPrefix={`party-${party.id}`}
+                              consentText={CONSENT_TEXT}
+                              defaultName={party.name}
+                              onSubmit={(submission) => handleSign(party.id, submission)}
                             />
                           )}
                         </div>
@@ -267,12 +247,18 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
               <CardDescription>Send this document to others for electronic signature</CardDescription>
             </CardHeader>
             <CardContent>
-              <SignatureRequestForm 
-                documentId={documentId} 
-                parties={document?.parties || []} 
+              <SignatureRequestForm
+                key={refreshKey}
+                documentId={documentId}
+                parties={document?.parties || []}
+                onSent={refresh}
               />
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="review" className="space-y-4">
+          <DocumentReviewForm documentId={documentId} />
         </TabsContent>
 
         <TabsContent value="status" className="space-y-4">
@@ -282,7 +268,7 @@ export default function DocumentSignPage({ params }: DocumentSignPageProps) {
               <CardDescription>Track the status of all required signatures</CardDescription>
             </CardHeader>
             <CardContent>
-              <SignatureStatus documentId={documentId} />
+              <SignatureStatus key={refreshKey} documentId={documentId} />
             </CardContent>
           </Card>
         </TabsContent>

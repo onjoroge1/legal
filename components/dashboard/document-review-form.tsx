@@ -50,14 +50,17 @@ export default function DocumentReviewForm({ documentId, onSuccess }: DocumentRe
         body: JSON.stringify({ reviewers })
       })
 
+      const data = await response.json().catch(() => ({}))
       if (!response.ok) {
-        throw new Error("Failed to send review requests")
+        throw new Error(data.error || "Failed to send review requests")
       }
 
       toast({
-        title: "Success",
-        description: "Review requests sent successfully"
+        title: data.failed ? "Some review requests failed" : "Review requests sent",
+        description: `Sent ${data.sent}${data.failed ? `, ${data.failed} failed` : ""}.`,
+        variant: data.failed ? "destructive" : undefined,
       })
+      setReviewers([])
 
       if (onSuccess) {
         onSuccess()
@@ -65,7 +68,7 @@ export default function DocumentReviewForm({ documentId, onSuccess }: DocumentRe
     } catch (error) {
       toast({
         title: "Error",
-        description: "Failed to send review requests",
+        description: error instanceof Error ? error.message : "Failed to send review requests",
         variant: "destructive"
       })
     } finally {
