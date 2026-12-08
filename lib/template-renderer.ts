@@ -1,5 +1,6 @@
 import OpenAI from 'openai'
 import { DocumentTemplate } from '@prisma/client'
+import { fillTemplate } from './template-placeholders'
 
 const openai = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
@@ -29,11 +30,9 @@ export class TemplateRenderer {
   }
 
   private static replaceVariables(content: string, variables: any) {
-    // Replace all variables in the template
-    return content.replace(/\{\{(\w+)\}\}/g, (match, key) => {
-      const value = this.getNestedValue(variables, key)
-      return value !== undefined ? value : match
-    })
+    // Handles {{key}}, {key} and [KEY]; previously only {{key}} was supported, which
+    // matched none of the stored templates.
+    return fillTemplate(content, variables || {}).content
   }
 
   private static getNestedValue(obj: any, path: string) {

@@ -8,7 +8,10 @@ export async function POST(req: Request) {
   try {
     console.log("[Signup] Starting signup process")
     const body = await req.json()
-    const { name, email, password, plan } = body
+    // NOTE: the requested plan (body.plan) is deliberately ignored here. A paid tier is
+    // only ever granted by the Stripe webhook after a completed checkout; trusting the
+    // client let anyone sign up as "standard"/"premium" without paying.
+    const { name, email, password } = body
     console.log("[Signup] Request body:", { ...body, password: "[REDACTED]" })
 
     if (!email || !password) {
@@ -65,8 +68,8 @@ export async function POST(req: Request) {
           password: hashedPassword,
           verificationToken,
           verificationTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000), // 24 hours
-          subscriptionTier: plan || "free",
-          subscriptionStatus: plan === "free" ? "active" : "inactive",
+          subscriptionTier: "free",
+          subscriptionStatus: "active",
         },
       })
       console.log("[Signup] User created successfully:", { id: user.id, email: user.email })

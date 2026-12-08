@@ -236,7 +236,9 @@ describe('SignupForm', () => {
     
     await waitFor(() => {
       expect(signIn).toHaveBeenCalledWith('google', {
-        callbackUrl: '/payment?tier=pro',
+        // Paid-plan signups go to billing (real Stripe Checkout); /payment called a
+        // non-existent endpoint.
+        callbackUrl: '/dashboard/billing',
         redirect: true
       })
     })

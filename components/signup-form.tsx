@@ -57,7 +57,7 @@ export default function SignupForm() {
       setIsLoading(true)
       setError(null)
       await signIn(provider, { 
-        callbackUrl: plan === "free" ? "/dashboard" : `/payment?tier=${plan}`,
+        callbackUrl: plan === "free" ? "/dashboard" : "/dashboard/billing",
         redirect: true,
       })
     } catch (error) {
@@ -116,7 +116,7 @@ export default function SignupForm() {
       if (plan === "free") {
         router.push("/dashboard")
       } else {
-        router.push(`/payment?tier=${plan}`)
+        router.push("/dashboard/billing")
       }
     } catch (error) {
       console.error("[SignupForm] Signup error:", error)

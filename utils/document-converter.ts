@@ -1,6 +1,35 @@
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib'
 import { Document, Packer, Paragraph, TextRun } from 'docx'
 
+// Standard PDF fonts only cover WinAnsi (roughly Western European). Any other character
+// (e.g. "□" used in templates, or a customer name like "Łukasz") made pdf-lib throw and
+// the whole download fail. Map common symbols, strip accents where possible, and replace
+// anything still unencodable with "?". A full fix is embedding a Unicode TTF font.
+const SYMBOL_MAP: Record<string, string> = {
+  "□": "[ ]", "☐": "[ ]", "■": "[X]", "☑": "[X]", "☒": "[X]", "✓": "X", "✔": "X", "✗": "X",
+  "Ł": "L", "ł": "l", "Đ": "D", "đ": "d", "ı": "i", "≥": ">=", "≤": "<=", "→": "->", "\t": "    ",
+}
+type EncodingFont = { widthOfTextAtSize: (text: string, size: number) => number }
+export const toEncodable = (text: string, font: EncodingFont): string => {
+  let out = ""
+  for (const ch of text) {
+    const candidates = [ch, SYMBOL_MAP[ch], ch.normalize("NFKD").replace(/[̀-ͯ]/g, "")]
+    let chosen = "?"
+    for (const c of candidates) {
+      if (!c) continue
+      try {
+        font.widthOfTextAtSize(c, 10)
+        chosen = c
+        break
+      } catch {
+        // not encodable in this font; try the next candidate
+      }
+    }
+    out += chosen
+  }
+  return out
+}
+
 export const convertToPDF = async (content: string, title: string): Promise<Blob> => {
   // Create a new PDF document
   const pdfDoc = await PDFDocument.create()
@@ -20,7 +49,8 @@ export const convertToPDF = async (content: string, title: string): Promise<Blob
   let y = height - margin
   
   // Helper function to wrap text
-  const wrapText = (text: string, font: typeof titleFont, fontSize: number, maxWidth: number): string[] => {
+  const wrapText = (rawText: string, font: typeof titleFont, fontSize: number, maxWidth: number): string[] => {
+    const text = toEncodable(rawText, font)
     const words = text.split(' ')
     const lines: string[] = []
     let currentLine = words[0]
