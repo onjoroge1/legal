@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import type { NextRequest } from "next/server"
 import { getToken } from "next-auth/jwt"
+import { isPublicPath } from "@/lib/public-paths"
 
 // This function can be marked `async` if using `await` inside
 export async function middleware(request: NextRequest) {
@@ -9,19 +10,13 @@ export async function middleware(request: NextRequest) {
   console.log("[Middleware] Processing path:", path)
 
   // Define public paths that don't require authentication
-  // Password reset must be reachable while logged out.
-  const isPublicPath =
-    path === '/login' ||
-    path === '/signup' ||
-    path === '/' ||
-    path === '/forgot-password' ||
-    path === '/reset-password'
+  const isPublic = isPublicPath(path)
   const isApiPath = path.startsWith('/api/')
   const isStaticPath = path.startsWith('/_next/') || path.includes('.')
   const isAdminPath = path.startsWith('/admin')
   
   console.log("[Middleware] Path analysis:", {
-    isPublicPath,
+    isPublic,
     isApiPath,
     isStaticPath,
     isAdminPath,
@@ -42,7 +37,7 @@ export async function middleware(request: NextRequest) {
   console.log("[Middleware] Auth token present:", !!token)
 
   // If trying to access protected route or API without token, redirect to login or return 401
-  if (!isPublicPath && !token) {
+  if (!isPublic && !token) {
     console.log("[Middleware] No token for protected route")
     if (isApiPath) {
       console.log("[Middleware] Returning 401 for API route")
