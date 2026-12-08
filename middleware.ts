@@ -9,7 +9,13 @@ export async function middleware(request: NextRequest) {
   console.log("[Middleware] Processing path:", path)
 
   // Define public paths that don't require authentication
-  const isPublicPath = path === '/login' || path === '/signup' || path === '/'
+  // Password reset must be reachable while logged out.
+  const isPublicPath =
+    path === '/login' ||
+    path === '/signup' ||
+    path === '/' ||
+    path === '/forgot-password' ||
+    path === '/reset-password'
   const isApiPath = path.startsWith('/api/')
   const isStaticPath = path.startsWith('/_next/') || path.includes('.')
   const isAdminPath = path.startsWith('/admin')

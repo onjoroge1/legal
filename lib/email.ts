@@ -72,7 +72,6 @@ export async function sendPasswordResetEmail({
   }
 
   const resetUrl = `${process.env.NEXT_PUBLIC_APP_URL}/reset-password?token=${resetToken}`
-  console.log("[Email] Generated reset URL:", resetUrl)
 
   try {
     console.log("[Email] Attempting to send password reset email")
