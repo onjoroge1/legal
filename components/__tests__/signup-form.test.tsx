@@ -236,11 +236,23 @@ describe('SignupForm', () => {
     
     await waitFor(() => {
       expect(signIn).toHaveBeenCalledWith('google', {
-        // Paid-plan signups go to billing (real Stripe Checkout); /payment called a
-        // non-existent endpoint.
+        // Unknown plan name: let them choose on billing.
         callbackUrl: '/dashboard/billing',
         redirect: true
       })
+    })
+  })
+
+  it('sends a known paid plan straight to checkout for that plan', async () => {
+    ;(useSearchParams as jest.Mock).mockReturnValue({
+      get: jest.fn().mockReturnValue('premium'),
+    })
+    render(<SignupForm />)
+    await act(async () => {
+      await userEvent.click(screen.getByRole('button', { name: /continue with google/i }))
+    })
+    await waitFor(() => {
+      expect(signIn).toHaveBeenCalledWith('google', { callbackUrl: '/payment?tier=premium', redirect: true })
     })
   })
 }) 

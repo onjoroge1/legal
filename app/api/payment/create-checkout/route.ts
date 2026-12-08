@@ -3,11 +3,11 @@ import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
 import { getStripe } from "@/lib/stripe"
+import { paidTier } from "@/lib/checkout-paths"
 
-const SUBSCRIPTION_PRICES = {
-  standard: process.env.STRIPE_STANDARD_PRICE_ID,
-  premium: process.env.STRIPE_PREMIUM_PRICE_ID,
-}
+// Read per request so a missing variable is reported, not baked in at build time.
+const priceFor = (tier: "standard" | "premium") =>
+  tier === "premium" ? process.env.STRIPE_PREMIUM_PRICE_ID : process.env.STRIPE_STANDARD_PRICE_ID
 
 export async function POST(request: Request) {
   try {
@@ -16,8 +16,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
 
-    const { tier } = await request.json()
-    if (!tier || !SUBSCRIPTION_PRICES[tier as keyof typeof SUBSCRIPTION_PRICES]) {
+    const body = await request.json().catch(() => ({}))
+    const tier = paidTier(body?.tier)
+    if (!tier) {
       return NextResponse.json({ error: "Invalid subscription tier" }, { status: 400 })
     }
 
@@ -42,6 +43,15 @@ export async function POST(request: Request) {
       )
     }
 
+    const price = priceFor(tier)
+    if (!price) {
+      console.error(`[create-checkout] No Stripe price configured for tier "${tier}"`)
+      return NextResponse.json(
+        { error: "Checkout isn't available right now. Please try again later or contact support." },
+        { status: 503 }
+      )
+    }
+
     const stripe = getStripe()
 
     // Create or get Stripe customer
@@ -62,20 +72,22 @@ export async function POST(request: Request) {
       })
     }
 
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || new URL(request.url).origin).replace(/\/$/, "")
+
     // Create checkout session
     const checkoutSession = await stripe.checkout.sessions.create({
       customer: customerId,
       line_items: [
         {
-          price: SUBSCRIPTION_PRICES[tier as keyof typeof SUBSCRIPTION_PRICES],
+          price,
           quantity: 1,
         },
       ],
       mode: "subscription",
       // {CHECKOUT_SESSION_ID} is filled in by Stripe; the billing page uses it to confirm
       // the payment directly with Stripe, so access doesn't depend on webhook timing.
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/billing?success=true&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/billing?canceled=true`,
+      success_url: `${appUrl}/dashboard/billing?success=true&session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${appUrl}/dashboard/billing?canceled=true`,
       client_reference_id: session.user.id,
       metadata: {
         userId: session.user.id,

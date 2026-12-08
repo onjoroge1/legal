@@ -14,6 +14,11 @@ import { Github, Mail, Loader2 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { z } from "zod"
 import { signIn } from "next-auth/react"
+import { safeCallbackUrl } from "@/lib/checkout-paths"
+
+// Read at click time (not useSearchParams) so the login page needs no Suspense boundary.
+const callbackFromUrl = () =>
+  safeCallbackUrl(typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("callbackUrl"))
 
 // Create a schema for form validation
 const loginSchema = z.object({
@@ -52,7 +57,7 @@ export default function LoginForm() {
     try {
       setIsLoading(true)
       setError(null)
-      await signIn(provider, { callbackUrl: "/dashboard" })
+      await signIn(provider, { callbackUrl: callbackFromUrl() })
     } catch (error) {
       console.error(`[LoginForm] ${provider} login error:`, error)
       setError(`Failed to login with ${provider}`)
@@ -79,7 +84,6 @@ export default function LoginForm() {
         email: formValues.email,
         password: formValues.password,
         redirect: false,
-        callbackUrl: "/dashboard"
       })
 
       console.log("[LoginForm] Sign in result:", result)
@@ -95,13 +99,8 @@ export default function LoginForm() {
         return
       }
 
-      if (result?.url) {
-        console.log("[LoginForm] Sign in successful, redirecting to:", result.url)
-        router.push(result.url)
-      } else {
-        console.log("[LoginForm] Sign in successful, redirecting to dashboard")
-        router.push("/dashboard")
-      }
+      // Back to where middleware sent them from (e.g. /payment?tier=premium), same-site only.
+      router.push(callbackFromUrl())
     } catch (error) {
       console.error("[LoginForm] Login error:", error)
       setError('An unexpected error occurred')

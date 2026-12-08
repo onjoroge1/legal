@@ -12,6 +12,7 @@ import { Loader2 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { z } from "zod"
 import { signIn } from "next-auth/react"
+import { afterSignupPath } from "@/lib/checkout-paths"
 
 const signupSchema = z.object({
   name: z.string().min(2, "Name must be at least 2 characters"),
@@ -57,7 +58,7 @@ export default function SignupForm() {
       setIsLoading(true)
       setError(null)
       await signIn(provider, { 
-        callbackUrl: plan === "free" ? "/dashboard" : "/dashboard/billing",
+        callbackUrl: afterSignupPath(plan),
         redirect: true,
       })
     } catch (error) {
@@ -112,12 +113,8 @@ export default function SignupForm() {
         throw new Error("Failed to sign in after signup")
       }
 
-      // Redirect based on plan
-      if (plan === "free") {
-        router.push("/dashboard")
-      } else {
-        router.push("/dashboard/billing")
-      }
+      // Paid plan -> straight to Stripe Checkout for that plan; free -> dashboard.
+      router.push(afterSignupPath(plan))
     } catch (error) {
       console.error("[SignupForm] Signup error:", error)
       setError(error instanceof Error ? error.message : "An unexpected error occurred")

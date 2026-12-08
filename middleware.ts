@@ -45,7 +45,8 @@ export async function middleware(request: NextRequest) {
     }
     console.log("[Middleware] Redirecting to login")
     const loginUrl = new URL('/login', request.url)
-    loginUrl.searchParams.set('callbackUrl', path)
+    // Keep the query string so e.g. /payment?tier=premium survives the trip through login.
+    loginUrl.searchParams.set('callbackUrl', path + request.nextUrl.search)
     return NextResponse.redirect(loginUrl)
   }
 
