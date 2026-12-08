@@ -2,11 +2,7 @@ import { NextResponse } from "next/server"
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
 import { prisma } from "@/lib/prisma"
-import Stripe from "stripe"
-
-const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2025-02-24.acacia",
-})
+import { getStripe } from "@/lib/stripe"
 
 const SUBSCRIPTION_PRICES = {
   standard: process.env.STRIPE_STANDARD_PRICE_ID,
@@ -28,12 +24,25 @@ export async function POST(request: Request) {
     // Get user's Stripe customer ID
     const user = await prisma.user.findUnique({
       where: { email: session.user.email },
-      select: { stripeCustomerId: true },
+      select: { stripeCustomerId: true, subscriptionTier: true, subscriptionStatus: true },
     })
 
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
+
+    // Don't let someone who is already paying start a second, parallel subscription.
+    if (
+      user.subscriptionTier !== "free" &&
+      ["active", "trialing", "past_due"].includes(user.subscriptionStatus)
+    ) {
+      return NextResponse.json(
+        { error: "You already have a subscription. Manage it from the billing page." },
+        { status: 409 }
+      )
+    }
+
+    const stripe = getStripe()
 
     // Create or get Stripe customer
     let customerId = user.stripeCustomerId
@@ -63,11 +72,17 @@ export async function POST(request: Request) {
         },
       ],
       mode: "subscription",
-      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/billing?success=true`,
+      // {CHECKOUT_SESSION_ID} is filled in by Stripe; the billing page uses it to confirm
+      // the payment directly with Stripe, so access doesn't depend on webhook timing.
+      success_url: `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/billing?success=true&session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${process.env.NEXT_PUBLIC_APP_URL}/dashboard/billing?canceled=true`,
+      client_reference_id: session.user.id,
       metadata: {
         userId: session.user.id,
         tier,
+      },
+      subscription_data: {
+        metadata: { userId: session.user.id },
       },
     })
 

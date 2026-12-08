@@ -49,7 +49,34 @@ export default function BillingPage() {
   const { toast } = useToast()
 
   useEffect(() => {
-    fetchBillingData()
+    const params = new URLSearchParams(window.location.search)
+    const sessionId = params.get("session_id")
+    if (params.get("success") === "true" && sessionId) {
+      // Returned from Stripe Checkout: confirm with Stripe before showing plan status.
+      ;(async () => {
+        try {
+          const res = await fetch("/api/payment/verify-session", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId }),
+          })
+          const data = await res.json().catch(() => ({}))
+          toast(
+            res.ok && data.confirmed
+              ? { title: "Payment confirmed", description: `You're now on the ${data.tier} plan.` }
+              : {
+                  title: "Payment received, confirming…",
+                  description: "Your plan will update shortly. Refresh this page in a minute.",
+                }
+          )
+        } finally {
+          window.history.replaceState(null, "", "/dashboard/billing")
+          fetchBillingData()
+        }
+      })()
+    } else {
+      fetchBillingData()
+    }
   }, [])
 
   const fetchBillingData = async () => {
@@ -147,7 +174,7 @@ export default function BillingPage() {
       const data = await response.json()
 
       if (!response.ok) {
-        throw new Error(data.message || "Failed to create checkout session")
+        throw new Error(data.error || data.message || "Failed to create checkout session")
       }
 
       // Redirect to Stripe Checkout
@@ -156,7 +183,7 @@ export default function BillingPage() {
       console.error("Upgrade error:", error)
       toast({
         title: "Error",
-        description: "Failed to process upgrade. Please try again.",
+        description: error instanceof Error ? error.message : "Failed to process upgrade. Please try again.",
         variant: "destructive",
       })
     } finally {
