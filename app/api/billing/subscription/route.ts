@@ -40,11 +40,23 @@ export async function GET() {
         subscriptionStartDate: true,
         subscriptionEndDate: true,
         stripeCustomerId: true,
+        stripeSubscriptionId: true,
       },
     })
 
     if (!user) {
       return NextResponse.json({ error: "User not found" }, { status: 404 })
+    }
+
+    // Whether the current subscription is set to end (e.g. cancelled in the portal).
+    let cancelAtPeriodEnd = false
+    if (user.stripeSubscriptionId) {
+      try {
+        const sub = await stripe.subscriptions.retrieve(user.stripeSubscriptionId)
+        cancelAtPeriodEnd = sub.cancel_at_period_end || !!sub.cancel_at
+      } catch (err) {
+        console.error("Could not load subscription cancellation state:", err instanceof Error ? err.message : err)
+      }
     }
 
     let billingHistory: BillingHistoryItem[] = []
@@ -95,6 +107,8 @@ export async function GET() {
         status: user.subscriptionStatus,
         startDate: user.subscriptionStartDate,
         endDate: user.subscriptionEndDate,
+        cancelAtPeriodEnd,
+        hasBillingAccount: !!user.stripeCustomerId,
       },
       billingHistory,
       paymentMethods,

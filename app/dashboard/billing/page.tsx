@@ -22,6 +22,8 @@ interface Subscription {
   status: string
   startDate: string | null
   endDate: string | null
+  cancelAtPeriodEnd?: boolean
+  hasBillingAccount?: boolean
 }
 
 interface BillingHistory {
@@ -160,6 +162,35 @@ export default function BillingPage() {
     }
   }
 
+  // Someone with a live subscription changes or cancels it in the Stripe portal; starting
+  // a second checkout would create a second, parallel subscription.
+  const hasLiveSubscription =
+    !!subscription &&
+    subscription.tier !== "free" &&
+    ["active", "trialing", "past_due"].includes(subscription.status)
+
+  const openBillingPortal = async () => {
+    try {
+      setIsLoading(true)
+      const response = await fetch("/api/billing/portal", { method: "POST" })
+      const data = await response.json().catch(() => ({}))
+      if (!response.ok || !data.url) {
+        throw new Error(data.error || "Could not open billing management")
+      }
+      window.location.href = data.url
+    } catch (error) {
+      toast({
+        title: "Error",
+        description: error instanceof Error ? error.message : "Could not open billing management",
+        variant: "destructive",
+      })
+      setIsLoading(false)
+    }
+  }
+
+  const handlePlanButton = (tier: string) =>
+    hasLiveSubscription ? openBillingPortal() : handleUpgrade(tier)
+
   const handleUpgrade = async (tier: string) => {
     try {
       setIsLoading(true)
@@ -261,11 +292,23 @@ export default function BillingPage() {
                   </p>
                   {subscription?.endDate && (
                     <p className="text-sm text-muted-foreground">
-                      Renews on {formatDate(subscription.endDate)}
+                      {subscription.cancelAtPeriodEnd ? "Cancels on " : "Renews on "}
+                      {formatDate(subscription.endDate)}
                     </p>
                   )}
                 </div>
               </div>
+
+              {subscription?.hasBillingAccount && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button variant="outline" onClick={openBillingPortal} disabled={isLoading}>
+                    {hasLiveSubscription ? "Manage or cancel subscription" : "View invoices and payment methods"}
+                  </Button>
+                  <p className="text-sm text-muted-foreground">
+                    Change plan, update your card, download invoices or cancel, on Stripe&apos;s secure page.
+                  </p>
+                </div>
+              )}
 
               <div className="border-t pt-4">
                 <h3 className="text-lg font-semibold mb-2">Available Plans</h3>
@@ -309,7 +352,7 @@ export default function BillingPage() {
                       <Button
                         className="w-full mt-4"
                         variant={subscription?.tier === "standard" ? "default" : "outline"}
-                        onClick={() => handleUpgrade("standard")}
+                        onClick={() => handlePlanButton("standard")}
                         disabled={isLoading || subscription?.tier === "standard"}
                       >
                         {subscription?.tier === "standard"
@@ -337,7 +380,7 @@ export default function BillingPage() {
                       <Button
                         className="w-full mt-4"
                         variant={subscription?.tier === "premium" ? "default" : "outline"}
-                        onClick={() => handleUpgrade("premium")}
+                        onClick={() => handlePlanButton("premium")}
                         disabled={isLoading || subscription?.tier === "premium"}
                       >
                         {subscription?.tier === "premium"
